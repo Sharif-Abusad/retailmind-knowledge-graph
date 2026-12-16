@@ -1,0 +1,176 @@
+# RetailMind: a retail Enterprise Knowledge Graph
+
+RetailMind is a small **Enterprise Knowledge Graph (EKG)** for a made-up grocery
+retailer, built in **Neo4j**. It connects two worlds in one graph:
+
+- the **business**: regions, stores, customers, products, suppliers, orders, shipments, reviews, promotions, business rules
+- the **software**: database tables, services, APIs and teams, linked to the business concepts they serve
+
+**Why:** the enterprise is building **AIDLC agents**: AI agents that help design,
+code and test software. They know how to code but not how *this company* works.
+The EKG gives them that context. For example, the request *"build a low-stock alert"*
+returns the right table, service, owning team, existing APIs and business rule.
+
+| | |
+|---|---|
+| Graph size | 656 nodes, 2,943 relationships, 17 node types, 24 relationship types |
+| Stack | Python 3.13, Neo4j Aura Free, FastAPI, Groq LLM (`openai/gpt-oss-120b`) |
+| Architecture | GraphRAG, Text2Cypher style: the LLM writes Cypher, the graph answers |
+
+---
+
+## Architecture
+
+```
+          Apps / AIDLC agents                    People (plain English)
+                  |                                       |
+                  v                                       v
+   +------------------------------+   /ask   +------------------------------+
+   |  api.py  (FastAPI)           | -------> |  graph_qa.py  (Groq LLM)     |
+   |  6 fixed GET endpoints       |          |  question -> Cypher -> rows  |
+   |  + POST /ask                 |          |  -> plain-English answer     |
+   +------------------------------+          +------------------------------+
+                  |  Cypher                                 |  Cypher (read-only)
+                  v                                         v
+   +---------------------------------------------------------------------+
+   |                    Neo4j Aura knowledge graph                       |
+   |   Business layer (625 nodes)      |   Technical / AIDLC layer (31)  |
+   |   Store, Product, Supplier,       |   BusinessConcept, Table,       |
+   |   Order, Customer, Review, ...     |   Service, API, Team            |
+   +---------------------------------------------------------------------+
+                  ^                                         ^
+                  | load_graph.py                           | aidlc_layer.py
+   data/*.csv (16 files, 2,387 rows)  <-- generate_data.py
+```
+
+**Two ways to ask the graph:**
+
+| | Fixed APIs (`GET ...`) | `graph_qa` (`POST /ask`) |
+|---|---|---|
+| Questions | Known, repeated ones | Any new question |
+| Answers | Exact, fast, the same every time | Depend on the LLM, so the Cypher is always shown |
+| LLM used? | No | Yes (Groq) |
+
+---
+
+## Folder structure
+
+```
+knowledge-graph/
+├── .env                  your secrets (never shared, in .gitignore)
+├── .env.example          template for .env
+├── .vscode/settings.json tells VS Code that the modules live in src/
+├── requirements.txt      Python libraries
+├── data/                 the 16 generated CSV files
+├── docs/
+│   ├── 01_data_info_knowledge.md   data vs information vs knowledge (DIKW)
+│   ├── 02_ontology.md              node and relationship design
+│   ├── 03_dataset_guide.md         every CSV, how it became the graph, depth proof
+│   └── demo_views.md               visual queries for Neo4j Browser
+├── notebooks/
+│   └── llm_experiments.ipynb       5 LLM experiments, run before writing graph_qa.py
+└── src/
+    ├── config.py         reads .env, opens the Neo4j and Groq connections
+    ├── check_setup.py    Step 0: tests both connections
+    ├── generate_data.py  Step 2: creates the CSVs
+    ├── load_graph.py     Step 3: CSVs into Neo4j
+    ├── demo_queries.py   Step 4: 4 multi-hop business questions
+    ├── aidlc_layer.py    Step 5: adds the software layer (tables, services, APIs, teams)
+    ├── api.py            Step 5: FastAPI endpoints (+ /ask)
+    └── graph_qa.py       Step 6: Text2Cypher Q&A workflow
+```
+
+---
+
+## Setup (once)
+
+You need Python 3.11+, a free [Neo4j Aura](https://neo4j.com/cloud/aura-free/) instance
+and a free [Groq API key](https://console.groq.com/keys).
+
+```bash
+# 1. Create a virtual environment and install the libraries
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements.txt
+
+# 2. Copy .env.example to .env and fill in your Neo4j and Groq values
+
+# 3. Check that both connections work
+.venv/Scripts/python.exe src/check_setup.py
+```
+
+## Build the graph
+
+```bash
+.venv/Scripts/python.exe src/generate_data.py         # 16 CSVs into data/
+.venv/Scripts/python.exe src/load_graph.py --reset    # business layer into Neo4j
+.venv/Scripts/python.exe src/aidlc_layer.py           # software layer into Neo4j
+.venv/Scripts/python.exe src/demo_queries.py          # 4 multi-hop demo questions
+```
+
+All loaders use `MERGE`, so running them again does not create duplicates.
+
+## Use it
+
+**Ask in plain English (command line):**
+
+```bash
+.venv/Scripts/python.exe src/graph_qa.py "Which suppliers are unreliable?"
+.venv/Scripts/python.exe src/graph_qa.py        # interactive mode, type 'exit' to stop
+```
+
+**Start the API** (run from the project folder):
+
+```bash
+.venv/Scripts/python.exe -m uvicorn api:app --app-dir src --reload
+```
+
+Then open **http://127.0.0.1:8000/docs** to try every endpoint in the browser.
+
+| Endpoint | What it answers |
+|---|---|
+| `GET /inventory/at-risk` | Which store-product pairs are at risk of running out |
+| `GET /inventory/{sku}` | Stock of one product in every store, e.g. `P017` |
+| `GET /suppliers/{supplier_id}/reliability` | A supplier's on-time delivery rate, e.g. `SUP03` |
+| `GET /orders/revenue-by-region` | Revenue per region, October vs November |
+| `GET /reviews/price-complaints` | Products whose low-star reviews complain about price |
+| `GET /context/{concept}` | **AIDLC context**: tables, services, teams, APIs and rules for a concept, e.g. `Inventory` |
+| `POST /ask` | Any question in plain English, body `{"question": "..."}` |
+
+Example:
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
+     -d "{\"question\": \"Which team maintains the service that owns the orders table?\"}"
+```
+
+Keep the question on one line: a line break inside the JSON string gives a 422 error.
+
+---
+
+## How graph_qa works
+
+`graph_qa.py` is an **LLM workflow**, not an agent: the steps are fixed in code.
+
+1. Read the live graph **schema** and the **business rules** from Neo4j.
+2. Send them with the question to the Groq LLM, which writes a Cypher query.
+3. Block any write keywords (`CREATE`, `DELETE`, `MERGE`, ...) and run it as a **read-only** transaction.
+4. On an error, or 0 rows with warnings, send the error back to the LLM to fix (up to 2 retries).
+5. The LLM turns the rows into a short plain-English answer.
+
+The notebook `notebooks/llm_experiments.ipynb` shows why each step exists. Without
+the schema, the LLM invented properties. Without the rules, "unreliable" was guessed.
+Retries fixed syntax errors.
+
+---
+
+## Safety
+
+- Secrets live only in `.env`, which is in `.gitignore`.
+- TLS certificate checks stay on (the certifi trust store fixes Aura on Windows).
+- LLM-written Cypher runs read-only and is capped at 20 rows.
+
+## Next steps
+
+- Add Neo4j's built-in **vector index** on review text for semantic search (full GraphRAG).
+- Connect a real AIDLC agent to `GET /context/{concept}` and `POST /ask`.
+- Replace generated CSVs with real source systems.
