@@ -28,3 +28,6 @@ uvicorn>=0.29
 # Jupyter notebooks (Step 6 experiments in notebooks/).
 jupyter
 ipykernel
+
+# Testing (tests/ folder): run with  python -m pytest -v
+pytest

@@ -17,6 +17,10 @@ returns the right table, service, owning team, existing APIs and business rule.
 | Stack | Python 3.13, Neo4j Aura Free, FastAPI, Groq LLM (`openai/gpt-oss-120b`) |
 | Architecture | GraphRAG, Text2Cypher style: the LLM writes Cypher, the graph answers |
 
+![RetailMind graph schema](docs/images/graph_schema.png)
+
+*The graph schema, drawn from live counts. The blue boxes are the business layer and the purple boxes the software layer. The orange BusinessRule node links the two: each rule points to the API that implements it.*
+
 ---
 
 ## Architecture
@@ -66,18 +70,20 @@ knowledge-graph/
 │   ├── 01_data_info_knowledge.md   data vs information vs knowledge (DIKW)
 │   ├── 02_ontology.md              node and relationship design
 │   ├── 03_dataset_guide.md         every CSV, how it became the graph, depth proof
-│   └── demo_views.md               visual queries for Neo4j Browser
+│   ├── demo_views.md               visual queries for Neo4j Browser
+│   └── images/                     screenshots used in this README
 ├── notebooks/
 │   └── llm_experiments.ipynb       5 LLM experiments, run before writing graph_qa.py
-└── src/
-    ├── config.py         reads .env, opens the Neo4j and Groq connections
-    ├── check_setup.py    Step 0: tests both connections
-    ├── generate_data.py  Step 2: creates the CSVs
-    ├── load_graph.py     Step 3: CSVs into Neo4j
-    ├── demo_queries.py   Step 4: 4 multi-hop business questions
-    ├── aidlc_layer.py    Step 5: adds the software layer (tables, services, APIs, teams)
-    ├── api.py            Step 5: FastAPI endpoints (+ /ask)
-    └── graph_qa.py       Step 6: Text2Cypher Q&A workflow
+├── src/
+│   ├── config.py         reads .env, opens the Neo4j and Groq connections
+│   ├── check_setup.py    Step 0: tests both connections
+│   ├── generate_data.py  Step 2: creates the CSVs
+│   ├── load_graph.py     Step 3: CSVs into Neo4j
+│   ├── demo_queries.py   Step 4: 4 multi-hop business questions
+│   ├── aidlc_layer.py    Step 5: adds the software layer (tables, services, APIs, teams)
+│   ├── api.py            Step 5: FastAPI endpoints (+ /ask)
+│   └── graph_qa.py       Step 6: Text2Cypher Q&A workflow
+└── tests/                offline tests (fake Neo4j + fake LLM, no keys needed)
 ```
 
 ---
@@ -103,7 +109,7 @@ python -m venv .venv
 ```bash
 .venv/Scripts/python.exe src/generate_data.py         # 16 CSVs into data/
 .venv/Scripts/python.exe src/load_graph.py --reset    # business layer into Neo4j
-.venv/Scripts/python.exe src/aidlc_layer.py           # software layer into Neo4j
+.venv/Scripts/python.exe -m src.aidlc_layer          # software layer into Neo4j
 .venv/Scripts/python.exe src/demo_queries.py          # 4 multi-hop demo questions
 ```
 
@@ -114,17 +120,19 @@ All loaders use `MERGE`, so running them again does not create duplicates.
 **Ask in plain English (command line):**
 
 ```bash
-.venv/Scripts/python.exe src/graph_qa.py "Which suppliers are unreliable?"
-.venv/Scripts/python.exe src/graph_qa.py        # interactive mode, type 'exit' to stop
+.venv/Scripts/python.exe -m src.graph_qa "Which suppliers are unreliable?"
+.venv/Scripts/python.exe -m src.graph_qa         # interactive mode, type 'exit' to stop
 ```
 
 **Start the API** (run from the project folder):
 
 ```bash
-.venv/Scripts/python.exe -m uvicorn api:app --app-dir src --reload
+.venv/Scripts/python.exe -m uvicorn src.api:app --reload
 ```
 
 Then open **http://127.0.0.1:8000/docs** to try every endpoint in the browser.
+
+![RetailMind API docs](docs/images/api_docs.png)
 
 | Endpoint | What it answers |
 |---|---|
@@ -160,6 +168,24 @@ Keep the question on one line: a line break inside the JSON string gives a 422 e
 The notebook `notebooks/llm_experiments.ipynb` shows why each step exists. Without
 the schema, the LLM invented properties. Without the rules, "unreliable" was guessed.
 Retries fixed syntax errors.
+
+---
+
+## Tests
+
+```bash
+.venv/Scripts/python.exe -m pytest -v
+```
+
+19 tests run **offline** in about 1 second. Fake Neo4j and fake LLM objects replace the
+real services, so the tests need no keys and cost nothing. They check:
+
+- **Safety**: `DELETE`, `CREATE`, `SET` and `MERGE` are blocked before they reach Neo4j, in any letter case.
+  Property names like `createdAt` are still allowed.
+- **The retry loop**: a syntax error and a made-up label both get fixed on the 2nd attempt.
+  After the maximum number of retries it gives up politely.
+- **The API**: an unknown SKU returns 404, and `/inventory/at-risk` is not mistaken for a SKU.
+  A missing question, or a line break inside the JSON, returns 422.
 
 ---
 

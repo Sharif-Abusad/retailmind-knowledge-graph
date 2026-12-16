@@ -31,7 +31,7 @@ THE NEW PART OF THE ONTOLOGY (5 new node types)
     Each API node remembers the Python function ("handler") that runs it.
 """
 
-from config import get_neo4j_driver
+from src.config import get_neo4j_driver
 
 # ======================================================================
 # 1. THE FACTS - written as simple Python lists so they are easy to read

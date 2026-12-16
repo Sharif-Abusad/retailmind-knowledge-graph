@@ -29,9 +29,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from graph_qa import GraphQA
-from aidlc_layer import CONTEXT_QUERY
-from config import get_neo4j_driver
+from src.graph_qa import GraphQA
+from src.aidlc_layer import CONTEXT_QUERY
+from src.config import get_neo4j_driver
 
 # ----------------------------------------------------------------------
 # Setup: open ONE Neo4j connection when the server starts, close it at the end

@@ -28,7 +28,7 @@ import sys
 
 from neo4j.exceptions import Neo4jError
 
-from config import LLM_MODEL, get_llm_client, get_neo4j_driver
+from src.config import LLM_MODEL, get_llm_client, get_neo4j_driver
 
 # Neo4j prints warnings (e.g. "property does not exist") to the console.
 # We read those warnings ourselves (see run_read_only), so hide the noisy log.
