@@ -1,0 +1,6 @@
+{
+    // Tell VS Code (Pylance) that our modules live in src/,
+    // so "from config import ..." is not underlined.
+    "python.analysis.extraPaths": ["src"],
+    "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe"
+}

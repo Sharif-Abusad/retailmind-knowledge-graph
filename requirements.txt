@@ -1,0 +1,30 @@
+# ------------------------------------------------------------
+# Python libraries this project needs.
+# Install them all with:   pip install -r requirements.txt
+# ------------------------------------------------------------
+
+# Official Neo4j driver: lets Python talk to the Neo4j graph database
+# (send Cypher queries, get results back).
+neo4j>=5.20
+
+# Official Groq SDK: lets Python talk to the LLM hosted on Groq
+# (free tier, very fast, open-source models like GPT-OSS and Llama).
+groq>=0.30
+
+# Reads secrets (passwords, keys) from a local ".env" file so we never
+# hard-code them inside our code.
+python-dotenv>=1.0
+
+# Generates realistic fake data (names, cities, dates) for our retail company.
+faker>=25.0
+
+# Up-to-date list of trusted root certificates (fixes Aura SSL on Windows).
+certifi
+
+# Web API framework (Step 5) and the server that runs it.
+fastapi>=0.110
+uvicorn>=0.29
+
+# Jupyter notebooks (Step 6 experiments in notebooks/).
+jupyter
+ipykernel
