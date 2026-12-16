@@ -1,0 +1,54 @@
+reviewId,customerId,sku,rating,text,date
+R0001,C0027,P021,4,Great value for the price!,2026-10-22
+R0002,C0023,P047,5,"Love it, buy it every week.",2026-09-04
+R0003,C0024,P011,5,"Great quality, fresh every time.",2026-09-27
+R0004,C0013,P002,3,Average quality.,2026-10-13
+R0005,C0060,P039,4,Great value for the price!,2026-09-19
+R0006,C0003,P024,3,"Decent, but I've had better.",2026-10-01
+R0007,C0012,P023,4,"Love it, buy it every week.",2026-11-24
+R0008,C0052,P042,3,"It's fine, nothing special.",2026-11-14
+R0009,C0020,P008,5,Exactly what I needed.,2026-11-22
+R0010,C0037,P045,5,My family loves this.,2026-11-27
+R0011,C0020,P009,5,"Love it, buy it every week.",2026-11-22
+R0012,C0047,P015,4,"Great quality, fresh every time.",2026-10-11
+R0013,C0032,P041,2,Packaging was leaking.,2026-09-21
+R0014,C0023,P034,3,Average quality.,2026-10-27
+R0015,C0040,P021,5,"Love it, buy it every week.",2026-10-22
+R0016,C0014,P022,3,"It's fine, nothing special.",2026-09-11
+R0017,C0058,P019,5,"Great quality, fresh every time.",2026-09-03
+R0018,C0043,P025,1,Arrived damaged.,2026-10-02
+R0019,C0030,P025,5,"Great quality, fresh every time.",2026-09-15
+R0020,C0007,P015,4,Exactly what I needed.,2026-11-28
+R0021,C0028,P008,4,"Love it, buy it every week.",2026-10-09
+R0022,C0019,P019,5,"Great quality, fresh every time.",2026-09-05
+R0023,C0021,P020,4,My family loves this.,2026-11-25
+R0024,C0023,P008,4,Exactly what I needed.,2026-10-20
+R0025,C0038,P011,4,Great value for the price!,2026-10-06
+R0026,C0019,P025,4,Great value for the price!,2026-09-05
+R0027,C0030,P021,5,"Love it, buy it every week.",2026-09-15
+R0028,C0015,P002,4,Exactly what I needed.,2026-09-24
+R0029,C0050,P046,1,"Not fresh, had to throw it away.",2026-11-27
+R0030,C0020,P005,5,"Great quality, fresh every time.",2026-11-22
+R0031,C0045,P041,5,Great value for the price!,2026-10-01
+R0032,C0058,P014,5,My family loves this.,2026-11-25
+R0033,C0044,P012,1,Arrived damaged.,2026-09-26
+R0034,C0055,P013,4,"Great quality, fresh every time.",2026-09-26
+R0035,C0051,P005,5,My family loves this.,2026-09-17
+R0036,C0042,P033,5,"Great quality, fresh every time.",2026-10-15
+R0037,C0044,P015,3,"Decent, but I've had better.",2026-10-14
+R0038,C0010,P050,5,Great value for the price!,2026-11-30
+R0039,C0045,P006,4,Exactly what I needed.,2026-11-24
+R0040,C0017,P006,5,Exactly what I needed.,2026-09-17
+R0041,C0034,P050,3,"Decent, but I've had better.",2026-11-23
+R0042,C0036,P049,4,My family loves this.,2026-10-08
+R0043,C0060,P037,5,Exactly what I needed.,2026-09-14
+R0044,C0023,P027,1,Way too expensive for the size.,2026-09-22
+R0045,C0054,P027,2,Overpriced compared to other brands.,2026-09-17
+R0046,C0052,P027,2,Good taste but the price is ridiculous.,2026-11-12
+R0047,C0037,P027,1,Not worth the price at all.,2026-10-12
+R0048,C0032,P027,1,"Too pricey, switching to a cheaper option.",2026-09-14
+R0049,C0034,P027,2,Expensive for what you get.,2026-11-19
+R0050,C0014,P027,5,"Delicious and creamy, a real treat.",2026-10-15
+R0051,C0034,P027,5,Best almond butter I've tried.,2026-11-19
+R0052,C0049,P038,2,A bit expensive.,2026-11-14
+R0053,C0037,P038,2,Overpriced for a 1L bottle.,2026-10-14

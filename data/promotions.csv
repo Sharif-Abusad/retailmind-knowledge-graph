@@ -1,0 +1,4 @@
+promoId,name,discountPct,startDate,endDate,region
+PR01,Autumn Savings,20,2026-09-01,2026-10-31,South
+PR02,Holiday Kickoff,15,2026-11-15,2026-12-31,North
+PR03,Back to School,10,2026-09-01,2026-09-30,West

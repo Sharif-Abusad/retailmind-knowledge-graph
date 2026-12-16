@@ -1,0 +1,51 @@
+sku,name,category,supplierId,price,unit
+P001,Whole Milk,Dairy,SUP01,1.29,1L
+P002,Greek Yogurt,Dairy,SUP01,2.49,500g
+P003,Cheddar Cheese,Dairy,SUP01,4.99,400g
+P004,Salted Butter,Dairy,SUP01,3.49,250g
+P005,Free-Range Eggs,Dairy,SUP01,3.99,12pk
+P006,Cream Cheese,Dairy,SUP01,2.29,200g
+P007,Sourdough Loaf,Bakery,SUP02,3.99,800g
+P008,Whole Wheat Bread,Bakery,SUP02,2.49,700g
+P009,Butter Croissants,Bakery,SUP02,4.29,4pk
+P010,Bagels,Bakery,SUP02,3.29,6pk
+P011,Blueberry Muffins,Bakery,SUP02,4.49,4pk
+P012,Bananas,Produce,SUP07,1.19,1kg
+P013,Gala Apples,Produce,SUP07,2.99,1kg
+P014,Tomatoes,Produce,SUP07,2.49,1kg
+P015,Avocados,Produce,SUP07,3.99,4pk
+P016,Organic Spinach,Produce,SUP03,2.99,200g
+P017,Oat Milk,Dairy Alternatives,SUP03,3.49,1L
+P018,Almond Milk,Dairy Alternatives,SUP04,3.29,1L
+P019,Soy Yogurt,Dairy Alternatives,SUP03,2.79,500g
+P020,Coconut Milk,Dairy Alternatives,SUP04,2.49,400ml
+P021,Basmati Rice,Pantry,SUP08,5.99,2kg
+P022,Penne Pasta,Pantry,SUP08,1.79,500g
+P023,Tomato Sauce,Pantry,SUP08,2.29,680g
+P024,Olive Oil,Pantry,SUP08,8.99,1L
+P025,Rolled Oats,Pantry,SUP08,2.99,1kg
+P026,Honey,Pantry,SUP08,6.49,500g
+P027,Premium Almond Butter,Pantry,SUP04,12.99,350g
+P028,Classic Peanut Butter,Pantry,SUP08,4.49,500g
+P029,Organic Granola,Pantry,SUP03,5.49,500g
+P030,Sea Salt Chips,Snacks,SUP05,2.99,200g
+P031,Tortilla Chips,Snacks,SUP05,2.79,300g
+P032,Dark Chocolate Bar,Snacks,SUP05,2.49,100g
+P033,Mixed Nuts,Snacks,SUP05,6.99,400g
+P034,Granola Bars,Snacks,SUP05,3.99,6pk
+P035,Popcorn,Snacks,SUP05,2.29,3pk
+P036,Orange Juice,Beverages,SUP06,3.99,1L
+P037,Sparkling Water,Beverages,SUP06,4.99,6pk
+P038,Cold Brew Coffee,Beverages,SUP06,4.49,1L
+P039,Green Tea,Beverages,SUP06,3.49,20 bags
+P040,Cola,Beverages,SUP06,5.49,6pk
+P041,Apple Juice,Beverages,SUP06,3.49,1L
+P042,Frozen Peas,Frozen,SUP10,1.99,1kg
+P043,Margherita Pizza,Frozen,SUP10,5.99,400g
+P044,Vanilla Ice Cream,Frozen,SUP10,4.99,1L
+P045,Veggie Burgers,Frozen,SUP10,6.49,4pk
+P046,Dish Soap,Household,SUP09,2.99,750ml
+P047,Laundry Detergent,Household,SUP09,11.99,2L
+P048,Paper Towels,Household,SUP09,7.99,6pk
+P049,Trash Bags,Household,SUP09,6.49,30pk
+P050,Hand Soap,Household,SUP09,3.29,500ml

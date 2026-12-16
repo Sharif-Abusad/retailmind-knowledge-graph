@@ -1,0 +1,4 @@
+ruleId,name,description,threshold
+BR-SUPPLIER-RELIABILITY,Supplier reliability,A supplier is unreliable if its on-time delivery rate is below the threshold.,0.8
+BR-STOCK-RISK,Stock-out risk,A product is at stock-out risk in a store if its stock is below the reorder level AND its supplier is unreliable (see BR-SUPPLIER-RELIABILITY).,
+BR-PRICE-COMPLAINT,Price complaint,A product has a price problem if at least <threshold> reviews rated 2 stars or less mention price.,3
