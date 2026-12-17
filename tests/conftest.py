@@ -11,8 +11,10 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-# Make "import graph_qa", "import api" work, exactly like uvicorn --app-dir src
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+# Make "import src.api" work (project folder) and "import graph_qa" work (src folder)
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 
 
 class FakeRecord:
@@ -36,9 +38,11 @@ class FakeDriver:
     def __init__(self, *results):
         self.results = list(results)
         self.queries = []
+        self.routing = []      # "r" = the query was sent as a READ transaction
 
-    def execute_query(self, cypher, **params):
+    def execute_query(self, cypher, routing_=None, **params):
         self.queries.append(cypher)
+        self.routing.append(routing_)
         result = self.results.pop(0)
         if isinstance(result, Exception):
             raise result

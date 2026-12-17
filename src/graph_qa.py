@@ -14,9 +14,9 @@ How it works (Text2Cypher):
        LLM fixes the query (max 2 fixes)
     5. LLM explains the rows in plain English (only using those rows)
 
-Run:
-    python src/graph_qa.py "Which suppliers are unreliable?"
-    python src/graph_qa.py                    (interactive: type questions, 'exit' to stop)
+Run (from the project folder):
+    python -m src.graph_qa "Which suppliers are unreliable?"
+    python -m src.graph_qa                    (interactive: type questions, 'exit' to stop)
 
 Free-tier friendly: about 2 Groq calls per question (3-4 if a fix is needed).
 """
@@ -164,7 +164,9 @@ class GraphQA:
 
             if problem is None or attempt > MAX_FIXES:
                 break
-            print(f"  attempt {attempt} had a problem -> asking the LLM to fix it")
+            # stderr, not stdout: the MCP server (Step 8) uses stdout for its messages
+            print(f"  attempt {attempt} had a problem -> asking the LLM to fix it",
+                  file=sys.stderr)
             cypher = clean_cypher(ask_llm(self.llm, self.system,
                 f"Question: {question}\nThis Cypher query had a problem:\n{cypher}\n"
                 f"Problem: {problem[:500]}\nReturn a corrected query."))

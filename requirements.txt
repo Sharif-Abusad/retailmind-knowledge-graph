@@ -29,5 +29,8 @@ uvicorn>=0.29
 jupyter
 ipykernel
 
+# MCP server (Step 8): lets AI agents like Claude Code use the graph.
+mcp>=2.3
+
 # Testing (tests/ folder): run with  python -m pytest -v
 pytest
