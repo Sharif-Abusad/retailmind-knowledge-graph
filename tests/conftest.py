@@ -18,12 +18,15 @@ sys.path.insert(0, str(ROOT / "src"))
 
 
 class FakeRecord:
-    """Looks like a Neo4j record: has a .data() method returning a dict."""
+    """Looks like a Neo4j record: record.data() gives a dict, record["key"] gives a value."""
     def __init__(self, row):
         self.row = row
 
     def data(self):
         return self.row
+
+    def __getitem__(self, key):      # record["name"] works, like a real record
+        return self.row[key]
 
 
 class FakeDriver:

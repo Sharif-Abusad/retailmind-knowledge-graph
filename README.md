@@ -15,7 +15,7 @@ returns the right table, service, owning team, existing APIs and business rule.
 |---|---|
 | Graph size | 656 nodes, 2,943 relationships, 17 node types, 24 relationship types |
 | Stack | Python 3.13, Neo4j Aura Free, FastAPI, Groq LLM (`openai/gpt-oss-120b`) |
-| Architecture | GraphRAG, Text2Cypher style: the LLM writes Cypher, the graph answers |
+| Architecture | GraphRAG: Text2Cypher (the LLM writes Cypher) + vector search on reviews that then follows the graph |
 
 ![RetailMind graph schema](docs/images/graph_schema.png)
 
@@ -83,7 +83,8 @@ knowledge-graph/
 │   ├── aidlc_layer.py    Step 5: adds the software layer (tables, services, APIs, teams)
 │   ├── api.py            Step 5: FastAPI endpoints (+ /ask)
 │   ├── graph_qa.py       Step 6: Text2Cypher Q&A workflow
-│   └── mcp_server.py     Step 8: MCP server, so AI agents can use the graph
+│   ├── mcp_server.py     Step 8: MCP server, so AI agents can use the graph
+│   └── vector_search.py  Step 9: search reviews by meaning, then follow the graph
 ├── .mcp.json             connects the MCP server to Claude Code
 └── tests/                offline tests (fake Neo4j + fake LLM, no keys needed)
 ```
@@ -113,6 +114,7 @@ python -m venv .venv
 .venv/Scripts/python.exe src/load_graph.py --reset    # business layer into Neo4j
 .venv/Scripts/python.exe -m src.aidlc_layer          # software layer into Neo4j
 .venv/Scripts/python.exe src/demo_queries.py          # 4 multi-hop demo questions
+.venv/Scripts/python.exe -m src.vector_search         # embeddings + vector index (Step 9)
 ```
 
 All loaders use `MERGE`, so running them again does not create duplicates.
@@ -160,7 +162,7 @@ Keep the question on one line: a line break inside the JSON string gives a 422 e
 ## Use with AI agents (MCP)
 
 **MCP (Model Context Protocol)** is a standard plug between AI agents and tools.
-`src/mcp_server.py` offers the knowledge graph as 4 tools. The agent reads each
+`src/mcp_server.py` offers the knowledge graph as 5 tools. The agent reads each
 tool's description and **decides by itself** which one to call:
 
 | Tool | What the agent gets | Uses the LLM? |
@@ -168,6 +170,7 @@ tool's description and **decides by itself** which one to call:
 | `list_concepts()` | The business concepts it can ask about | No |
 | `get_context(concept)` | Tables, services, teams, existing APIs and rules for a concept | No |
 | `get_business_rules()` | The exact definitions, like "unreliable = under 80% on time" | No |
+| `search_reviews(text)` | Reviews found by meaning, with their product, supplier and customer | No |
 | `ask_graph(question)` | Any question in plain English (uses graph_qa) | Yes |
 
 **Use it in Claude Code:** open Claude Code in this project folder. The file `.mcp.json`
@@ -180,6 +183,33 @@ The agent calls `get_context("Inventory")` and learns the table (`stock_levels`)
 the service (`inventory-service`), the team (`Supply Chain Tech`), the API that
 already exists (`GET /inventory/at-risk`) and the stock-out rule. This is the
 AIDLC idea: the graph gives the coding agent the company's context.
+
+---
+
+## Search by meaning (vector search, Step 9)
+
+Cypher finds **exact words**. A search for "price" misses *"Too pricey"* and
+*"Overpriced"*. Vector search finds text by **meaning**:
+
+1. **Embed.** A small local model (`fastembed`, free, no API key) turns each review into
+   384 numbers that capture its meaning. Similar meaning gives similar numbers.
+2. **Index.** The numbers are stored on the Review nodes in Neo4j's built-in **vector index**,
+   so no separate vector database is needed.
+3. **Search, then follow the graph.** Find the closest reviews (the *RAG* part), then follow
+   the arrows to product, category, supplier and customer (the *Graph* part).
+   Together, that is **GraphRAG**.
+
+```bash
+.venv/Scripts/python.exe -m src.vector_search "customers complaining about the cost"
+```
+```
+0.843  2*  Good taste but the price is ridiculous.   -> Premium Almond Butter (Pantry, supplier NutriPlant Foods)
+0.838  1*  Too pricey, switching to a cheaper option. -> Premium Almond Butter (Pantry, supplier NutriPlant Foods)
+0.832  2*  A bit expensive.                          -> Cold Brew Coffee (Beverages, supplier PureSpring Beverages)
+```
+The word "cost" is in none of these reviews: the match is by meaning. The search always
+returns the *k* closest reviews, even when they are only loosely related, so check the
+similarity score.
 
 ---
 
@@ -205,7 +235,7 @@ Retries fixed syntax errors.
 .venv/Scripts/python.exe -m pytest -v
 ```
 
-24 tests run **offline** in a few seconds. Fake Neo4j and fake LLM objects replace the
+26 tests run **offline** in a few seconds. Fake Neo4j and fake LLM objects replace the
 real services, so the tests need no keys and cost nothing. They check:
 
 - **Safety**: `DELETE`, `CREATE`, `SET` and `MERGE` are blocked before they reach Neo4j, in any letter case.
@@ -214,7 +244,9 @@ real services, so the tests need no keys and cost nothing. They check:
   After the maximum number of retries it gives up politely.
 - **The API**: an unknown SKU returns 404, and `/inventory/at-risk` is not mistaken for a SKU.
   A missing question, or a line break inside the JSON, returns 422.
-- **The MCP server**: it offers exactly 4 tools, queries run read-only, and an unknown concept
+- **Vector search**: one vector per review is stored, a 384-dimension cosine index is created,
+  and the search uses the index and then follows the graph, read-only.
+- **The MCP server**: it offers exactly 5 tools, queries run read-only, and an unknown concept
   returns the list of valid ones.
 
 ---
@@ -227,5 +259,5 @@ real services, so the tests need no keys and cost nothing. They check:
 
 ## Next steps
 
-- Add Neo4j's built-in **vector index** on review text for semantic search (full GraphRAG).
+- Let `ask_graph` choose between Cypher and vector search by itself (a true agent).
 - Replace generated CSVs with real source systems.

@@ -19,10 +19,11 @@ HOW THEY TALK (stdio)
     mix with the messages and break the connection. (That is why graph_qa.py
     prints its retry note to stderr.)
 
-THE 4 TOOLS
+THE 5 TOOLS
     list_concepts()       -> which business concepts exist          (no LLM)
     get_context(concept)  -> tables, services, teams, APIs, rules   (no LLM)
     get_business_rules()  -> the company's agreed definitions       (no LLM)
+    search_reviews(text)  -> reviews found by MEANING + their graph (Step 9, no LLM)
     ask_graph(question)   -> any question in plain English          (uses the LLM)
 
 Run (from the project folder) - normally the AGENT starts it, not you:
@@ -32,6 +33,7 @@ Connected to Claude Code by the file .mcp.json in the project folder.
 
 from mcp.server.mcpserver import MCPServer
 
+from src import vector_search
 from src.aidlc_layer import CONTEXT_QUERY
 from src.config import get_neo4j_driver
 from src.graph_qa import GraphQA
@@ -111,6 +113,15 @@ def get_business_rules() -> list[dict]:
     thresholds. Use them instead of guessing what these words mean."""
     return read("MATCH (b:BusinessRule) RETURN b.ruleId AS id, b.name AS name, "
                 "b.description AS rule, b.threshold AS threshold ORDER BY id")
+
+
+@server.tool()
+def search_reviews(text: str, k: int = 5) -> list[dict]:
+    """Find customer reviews by MEANING, not exact words. For example "too expensive"
+    also finds "Overpriced" and "Too pricey". Each review comes with its product,
+    category, supplier and customer from the graph. Use it for questions about
+    what customers say or feel. k = how many reviews to return (default 5)."""
+    return vector_search.search(get_driver(), text, k)
 
 
 @server.tool()

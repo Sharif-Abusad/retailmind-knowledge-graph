@@ -48,6 +48,8 @@ def get_schema(driver):
     """Describe the graph in text: node labels, properties, relationships."""
     nodes, _, _ = driver.execute_query("""
         CALL db.schema.nodeTypeProperties() YIELD nodeLabels, propertyName
+        // hide "embedding" (Step 9): 384 numbers the LLM should never return
+        WITH nodeLabels, propertyName WHERE propertyName <> 'embedding'
         RETURN nodeLabels[0] AS label, collect(propertyName) AS props ORDER BY label""")
     rels, _, _ = driver.execute_query("""
         MATCH (a)-[r]->(b)

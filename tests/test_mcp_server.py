@@ -37,12 +37,13 @@ def call(tool, arguments=None):
     return asyncio.run(run())
 
 
-def test_server_offers_the_four_tools():
+def test_server_offers_the_five_tools():
     async def run():
         async with Client(mcp_server.server) as client:
             return [t.name for t in (await client.list_tools()).tools]
     assert sorted(asyncio.run(run())) == ["ask_graph", "get_business_rules",
-                                          "get_context", "list_concepts"]
+                                          "get_context", "list_concepts",
+                                          "search_reviews"]
 
 
 def test_get_context_returns_the_row():
