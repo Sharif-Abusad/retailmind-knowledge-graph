@@ -1,0 +1,7 @@
+empId,name,title,deptId,managerId,salary,hiredDate
+E1,Asha Rao,CTO,D1,,250000,2019-04-01
+E2,Vikram Shah,Engineer,D1,E1,120000,2021-07-15
+E3,Neha Iyer,Engineer,D1,E1,115000,2022-01-10
+E4,Rohan Das,Sales Head,D2,E1,180000,2020-03-02
+E5,Priya Nair,Sales Rep,D2,E4,70000,2023-05-20
+E6,Karan Mehta,Accountant,D3,E1,90000,2021-11-08

@@ -65,7 +65,8 @@ knowledge-graph/
 ├── .env.example          template for .env
 ├── .vscode/settings.json tells VS Code that the modules live in src/
 ├── requirements.txt      Python libraries
-├── data/                 the 16 generated CSV files
+├── data/                 the 16 generated CSV files (+ rule_links.csv, sample_hr/)
+├── mappings/             Step 10: CSV -> graph mappings (retail.yaml, hr.yaml)
 ├── docs/
 │   ├── 01_data_info_knowledge.md   data vs information vs knowledge (DIKW)
 │   ├── 02_ontology.md              node and relationship design
@@ -84,7 +85,8 @@ knowledge-graph/
 │   ├── api.py            Step 5: FastAPI endpoints (+ /ask)
 │   ├── graph_qa.py       Step 6: Text2Cypher Q&A workflow
 │   ├── mcp_server.py     Step 8: MCP server, so AI agents can use the graph
-│   └── vector_search.py  Step 9: search reviews by meaning, then follow the graph
+│   ├── vector_search.py  Step 9: search reviews by meaning, then follow the graph
+│   └── generic_loader.py Step 10: load ANY CSVs from a mapping file
 ├── .mcp.json             connects the MCP server to Claude Code
 └── tests/                offline tests (fake Neo4j + fake LLM, no keys needed)
 ```
@@ -112,6 +114,7 @@ python -m venv .venv
 ```bash
 .venv/Scripts/python.exe src/generate_data.py         # 16 CSVs into data/
 .venv/Scripts/python.exe src/load_graph.py --reset    # business layer into Neo4j
+#   or, the same graph from config:  python -m src.generic_loader mappings/retail.yaml --reset
 .venv/Scripts/python.exe -m src.aidlc_layer          # software layer into Neo4j
 .venv/Scripts/python.exe src/demo_queries.py          # 4 multi-hop demo questions
 .venv/Scripts/python.exe -m src.vector_search         # embeddings + vector index (Step 9)
@@ -213,6 +216,50 @@ similarity score.
 
 ---
 
+## Load any CSV with a mapping file (Step 10)
+
+**Is the CSV-to-graph conversion hardcoded or automatic?** Two parts:
+
+| Part | Who does it |
+|---|---|
+| **The mapping**: which CSV is a node, which column points to which node | **A human** (this is the ontology design; Neo4j cannot guess business meaning) |
+| **The loading**: reading rows, writing Cypher, creating nodes and arrows | **Automatic** |
+
+`src/load_graph.py` (Step 3) writes the mapping **as Cypher code**, one block per CSV.
+`src/generic_loader.py` (Step 10) reads the mapping from a **YAML file** and **writes the
+Cypher itself** from 3 templates: a constraint, a node `MERGE` and a relationship `MERGE`.
+New CSVs need only a new mapping file, with no new code.
+
+```yaml
+nodes:
+  - {file: orders.csv, label: Order, key: orderId, properties: [date, total],
+     types: {date: date, total: float}}
+relationships:            # a foreign-key column becomes an arrow
+  - {file: orders.csv, from: Customer, from_column: customerId, type: PLACED, to: Order, to_column: orderId}
+```
+
+```bash
+python -m src.generic_loader mappings/retail.yaml --dry-run   # show the generated Cypher only
+python -m src.generic_loader mappings/retail.yaml --reset     # load (then re-run aidlc_layer + vector_search)
+python -m src.generic_loader mappings/hr.yaml --dry-run       # a different dataset, zero new code
+```
+
+To write a mapping for new CSVs, answer 6 questions per file:
+
+1. **What is one row?** It becomes a node label (`orders.csv` -> `Order`).
+2. **Which column is the unique ID?** It becomes the `key` (constraint + `MERGE`).
+3. **Which columns point to another file's ID?** Each becomes a relationship.
+4. **Is the file just two IDs (+ numbers)?** It's a link table, so it becomes arrows with properties.
+5. **Is a repeated text value worth exploring?** Make it its own node (`category` -> `Category`).
+6. **Everything else** becomes a property.
+
+Checked: loading `retail.yaml` gives **exactly** the same node and relationship counts and
+types as `load_graph.py`. Before loading, the mapping is checked (files, columns, labels),
+and every problem is listed at once. Labels and relationship types must be plain names,
+so a mapping cannot inject Cypher.
+
+---
+
 ## How graph_qa works
 
 `graph_qa.py` is an **LLM workflow**, not an agent: the steps are fixed in code.
@@ -235,7 +282,7 @@ Retries fixed syntax errors.
 .venv/Scripts/python.exe -m pytest -v
 ```
 
-26 tests run **offline** in a few seconds. Fake Neo4j and fake LLM objects replace the
+30 tests run **offline** in a few seconds. Fake Neo4j and fake LLM objects replace the
 real services, so the tests need no keys and cost nothing. They check:
 
 - **Safety**: `DELETE`, `CREATE`, `SET` and `MERGE` are blocked before they reach Neo4j, in any letter case.
@@ -248,6 +295,8 @@ real services, so the tests need no keys and cost nothing. They check:
   and the search uses the index and then follows the graph, read-only.
 - **The MCP server**: it offers exactly 5 tools, queries run read-only, and an unknown concept
   returns the list of valid ones.
+- **The generic loader**: the Cypher is generated in the right order with real types, an empty
+  foreign key gives no arrow, a bad mapping lists every problem, and missing nodes are reported.
 
 ---
 
@@ -259,5 +308,6 @@ real services, so the tests need no keys and cost nothing. They check:
 
 ## Next steps
 
+- `suggest_mapping.py`: an LLM reads new CSV headers and drafts the YAML mapping for a human to review.
 - Let `ask_graph` choose between Cypher and vector search by itself (a true agent).
 - Replace generated CSVs with real source systems.

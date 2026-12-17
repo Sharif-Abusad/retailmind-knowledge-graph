@@ -1,0 +1,37 @@
+# hr.yaml - a DIFFERENT dataset (employees + departments) loaded with the SAME
+# generic loader. No new Python code was written for it: only this file.
+#
+# Run:   python -m src.generic_loader mappings/hr.yaml --dry-run
+#
+# The 6 questions, answered for these CSVs:
+#   1. What is one row?        employees.csv -> Employee, departments.csv -> Department
+#   2. Unique ID?              empId, deptId
+#   3. Columns pointing at IDs? deptId -> WORKS_IN, managerId -> REPORTS_TO
+#   4. Link table?             none
+#   5. Text worth a node?      location -> Location (so "who works in Pune?" is one hop)
+#   6. Everything else         properties (name, title, salary, hiredDate)
+
+folder: data/sample_hr
+
+nodes:
+  - file: departments.csv
+    label: Department
+    key: deptId
+    properties: [name]
+
+  - file: departments.csv
+    label: Location
+    key: name
+    key_column: location
+
+  - file: employees.csv
+    label: Employee
+    key: empId
+    properties: [name, title, salary, hiredDate]
+    types: {salary: int, hiredDate: date}
+
+relationships:
+  - {file: employees.csv,   from: Employee,   from_column: empId,  type: WORKS_IN,   to: Department, to_column: deptId}
+  # E1 (the CTO) has an empty managerId: that row simply gets no REPORTS_TO arrow.
+  - {file: employees.csv,   from: Employee,   from_column: empId,  type: REPORTS_TO, to: Employee,   to_column: managerId}
+  - {file: departments.csv, from: Department, from_column: deptId, type: LOCATED_IN, to: Location,   to_column: location}

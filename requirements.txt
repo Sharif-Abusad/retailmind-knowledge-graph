@@ -35,5 +35,8 @@ mcp>=2.3
 # Vector search (Step 9): small local embedding model, no API key needed.
 fastembed>=0.10
 
+# Reads the YAML mapping files (Step 10: generic CSV loader).
+pyyaml>=6.0
+
 # Testing (tests/ folder): run with  python -m pytest -v
 pytest

@@ -1,0 +1,138 @@
+# retail.yaml - the RetailMind mapping: "which CSV column becomes what in the graph".
+#
+# This file holds the SAME decisions that are hand-written as Cypher in
+# src/load_graph.py, written as config instead of code. src/generic_loader.py
+# reads it and writes the Cypher for us.
+#
+# Run:   python -m src.generic_loader mappings/retail.yaml --dry-run   (only show the Cypher)
+#        python -m src.generic_loader mappings/retail.yaml --reset     (really load)
+#
+# HOW TO READ AN ENTRY
+#   nodes:          one row of `file` becomes one node with label `label`.
+#     key:          the property that identifies the node (unique, used by MERGE).
+#     key_column:   the CSV column holding the key, if its name differs from `key`.
+#     properties:   other columns copied onto the node (same name).
+#     types:        CSV values are text; list the columns that are int / float / date.
+#   relationships:  one row of `file` becomes one arrow:
+#                   (from {key: row[from_column]}) -[type]-> (to {key: row[to_column]})
+#     properties:   columns stored ON the arrow (e.g. qty on an order line).
+
+folder: data            # where the CSV files are (relative to the project folder)
+
+nodes:
+  # ---------- Master data ----------
+  - file: regions.csv
+    label: Region
+    key: name
+
+  - file: stores.csv
+    label: Store
+    key: storeId
+    properties: [name, city]
+
+  - file: segments.csv
+    label: Segment
+    key: name
+    properties: [description]
+
+  - file: suppliers.csv
+    label: Supplier
+    key: supplierId
+    properties: [name, country]
+
+  - file: products.csv
+    label: Product
+    key: sku
+    properties: [name, price, unit]
+    types: {price: float}
+
+  # Category has no file of its own: each distinct value of the
+  # "category" column becomes one Category node (MERGE removes duplicates).
+  - file: products.csv
+    label: Category
+    key: name
+    key_column: category
+
+  - file: customers.csv
+    label: Customer
+    key: customerId
+    properties: [name, city, joinedDate]
+    types: {joinedDate: date}
+
+  # ---------- Transactions, logistics, reviews, marketing ----------
+  - file: orders.csv
+    label: Order
+    key: orderId
+    properties: [date, total]
+    types: {date: date, total: float}
+
+  - file: shipments.csv
+    label: Shipment
+    key: shipmentId
+    properties: [expectedDate, deliveredDate, delayDays]
+    types: {expectedDate: date, deliveredDate: date, delayDays: int}
+
+  - file: reviews.csv
+    label: Review
+    key: reviewId
+    properties: [rating, text, date]
+    types: {rating: int, date: date}
+
+  - file: promotions.csv
+    label: Promotion
+    key: promoId
+    properties: [name, discountPct, startDate, endDate]
+    types: {discountPct: int, startDate: date, endDate: date}
+
+  - file: business_rules.csv
+    label: BusinessRule
+    key: ruleId
+    properties: [name, description, threshold]
+    types: {threshold: float}
+
+relationships:
+  # A column that points at another file's ID (a foreign key) becomes an arrow.
+  - {file: stores.csv,    from: Store,    from_column: storeId,    type: IN_REGION,   to: Region,   to_column: region}
+  - {file: products.csv,  from: Product,  from_column: sku,        type: IN_CATEGORY, to: Category, to_column: category}
+  - {file: products.csv,  from: Product,  from_column: sku,        type: SUPPLIED_BY, to: Supplier, to_column: supplierId}
+  - {file: customers.csv, from: Customer, from_column: customerId, type: BELONGS_TO,  to: Segment,  to_column: segment}
+  - {file: orders.csv,    from: Customer, from_column: customerId, type: PLACED,      to: Order,    to_column: orderId}
+  - {file: orders.csv,    from: Order,    from_column: orderId,    type: FROM_STORE,  to: Store,    to_column: storeId}
+  - {file: shipments.csv, from: Shipment, from_column: shipmentId, type: FROM,        to: Supplier, to_column: supplierId}
+  - {file: shipments.csv, from: Shipment, from_column: shipmentId, type: TO,          to: Store,    to_column: storeId}
+  - {file: reviews.csv,   from: Customer, from_column: customerId, type: WROTE,       to: Review,   to_column: reviewId}
+  - {file: reviews.csv,   from: Review,   from_column: reviewId,   type: ABOUT,       to: Product,  to_column: sku}
+  - {file: promotions.csv, from: Promotion, from_column: promoId,  type: RUNS_IN,     to: Region,   to_column: region}
+
+  # LINK TABLES: a file that only connects two IDs becomes arrows, not nodes.
+  - {file: substitutes.csv,        from: Product,   from_column: sku,     type: SUBSTITUTE_FOR, to: Product, to_column: substituteForSku}
+  - {file: promotion_products.csv, from: Promotion, from_column: promoId, type: APPLIES_TO,     to: Product, to_column: sku}
+  - {file: rule_links.csv,         from: BusinessRule, from_column: ruleId, type: DEPENDS_ON, to: BusinessRule, to_column: dependsOnRuleId}
+
+  # Link tables with extra numbers: the numbers live ON the arrow.
+  - file: order_items.csv
+    from: Order
+    from_column: orderId
+    type: CONTAINS
+    to: Product
+    to_column: sku
+    properties: [qty, unitPrice]
+    types: {qty: int, unitPrice: float}
+
+  - file: inventory.csv
+    from: Store
+    from_column: storeId
+    type: STOCKS
+    to: Product
+    to_column: sku
+    properties: [qty, reorderLevel]
+    types: {qty: int, reorderLevel: int}
+
+  - file: shipment_items.csv
+    from: Shipment
+    from_column: shipmentId
+    type: CARRIES
+    to: Product
+    to_column: sku
+    properties: [qty]
+    types: {qty: int}
