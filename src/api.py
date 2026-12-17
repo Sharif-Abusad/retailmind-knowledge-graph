@@ -186,7 +186,9 @@ class Question(BaseModel):
 # POST (not GET) because the client SENDS data: a question in the request body.
 @app.post("/ask", tags=["knowledge-service"])
 def ask(body: Question):
-    """Ask the knowledge graph anything in plain English (Text2Cypher, Step 6: src/graph_qa.py).
-    Returns the generated Cypher, the rows and a plain-English answer.
+    """Ask the knowledge graph anything in plain English (src/graph_qa.py).
+    The LLM picks the tool (Step 11): Cypher for facts, vector search for what
+    customers say in reviews. Returns the route, the Cypher or search phrase,
+    the rows and a plain-English answer.
     Example: {"question": "Which suppliers are unreliable?"}"""
     return db["qa"].answer(body.question)

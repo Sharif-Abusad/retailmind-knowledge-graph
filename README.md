@@ -174,7 +174,7 @@ tool's description and **decides by itself** which one to call:
 | `get_context(concept)` | Tables, services, teams, existing APIs and rules for a concept | No |
 | `get_business_rules()` | The exact definitions, like "unreliable = under 80% on time" | No |
 | `search_reviews(text)` | Reviews found by meaning, with their product, supplier and customer | No |
-| `ask_graph(question)` | Any question in plain English (uses graph_qa) | Yes |
+| `ask_graph(question)` | Any question in plain English (uses graph_qa: Cypher or vector search) | Yes |
 
 **Use it in Claude Code:** open Claude Code in this project folder. The file `.mcp.json`
 tells it how to start the server, and it asks you once to approve `retailmind`.
@@ -262,7 +262,26 @@ so a mapping cannot inject Cypher.
 
 ## How graph_qa works
 
-`graph_qa.py` is an **LLM workflow**, not an agent: the steps are fixed in code.
+`graph_qa.py` (behind `/ask` and the MCP tool `ask_graph`) first lets the LLM **pick the tool** (Step 11):
+
+```
+question ──LLM──┬── facts, numbers, counts      → Cypher         (route: "cypher")
+                └── what customers SAY / FEEL   → vector search  (route: "vector")
+```
+
+| Question | Route | Why |
+|---|---|---|
+| Which supplier is the most unreliable? | cypher | exact facts from shipments |
+| What is the average rating per category? | cypher | numbers |
+| What do customers complain about regarding price? | vector | meaning: finds all **8** price complaints. Cypher's `CONTAINS 'price'` found only 5 and missed *"A bit expensive"* |
+| Which products arrive damaged or not fresh? | vector | meaning |
+
+The choice costs no extra LLM call: the LLM replies with either Cypher or
+`SEARCH_REVIEWS: <phrase>`. The vector route keeps the reviews scoring within 0.06 of the
+best match, because with this model even unrelated reviews score about 0.78.
+This is a **workflow with routing** (the LLM picks 1 of 2 tools), not yet a full agent loop.
+
+**The Cypher route:**
 
 1. Read the live graph **schema** and the **business rules** from Neo4j.
 2. Send them with the question to the Groq LLM, which writes a Cypher query.
@@ -282,11 +301,13 @@ Retries fixed syntax errors.
 .venv/Scripts/python.exe -m pytest -v
 ```
 
-30 tests run **offline** in a few seconds. Fake Neo4j and fake LLM objects replace the
+33 tests run **offline** in a few seconds. Fake Neo4j and fake LLM objects replace the
 real services, so the tests need no keys and cost nothing. They check:
 
 - **Safety**: `DELETE`, `CREATE`, `SET` and `MERGE` are blocked before they reach Neo4j, in any letter case.
   Property names like `createdAt` are still allowed.
+- **Routing**: a meaning question goes to vector search (and never runs Cypher), a fact question to Cypher,
+  and only the strong matches are kept.
 - **The retry loop**: a syntax error and a made-up label both get fixed on the 2nd attempt.
   After the maximum number of retries it gives up politely.
 - **The API**: an unknown SKU returns 404, and `/inventory/at-risk` is not mistaken for a SKU.
@@ -309,5 +330,5 @@ real services, so the tests need no keys and cost nothing. They check:
 ## Next steps
 
 - `suggest_mapping.py`: an LLM reads new CSV headers and drafts the YAML mapping for a human to review.
-- Let `ask_graph` choose between Cypher and vector search by itself (a true agent).
+- A full agent loop: let the LLM call several tools in a row (for example, vector search, then Cypher on what it found).
 - Replace generated CSVs with real source systems.

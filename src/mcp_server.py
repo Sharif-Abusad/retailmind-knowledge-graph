@@ -128,7 +128,9 @@ def search_reviews(text: str, k: int = 5) -> list[dict]:
 def ask_graph(question: str) -> dict:
     """Ask any question about the retail business data in plain English, for
     example "Which suppliers are unreliable?" or "Which stores are low on Oat Milk?".
-    Returns the Cypher query that was used, the rows and a short answer.
+    Fact questions are answered with a Cypher query; questions about what
+    customers say in reviews are answered with vector search (see "route").
+    Returns the route, the query or search phrase, the rows and a short answer.
     Slower than the other tools because it uses an LLM."""
     return get_qa().answer(question)
 

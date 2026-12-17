@@ -114,3 +114,45 @@ def test_answer_refuses_llm_written_delete(monkeypatch):
     result = qa.answer("delete everything")
     assert "Blocked" in result["answer"]
     assert driver.queries == []
+
+
+# ----------------------------------------------------------------------
+# 4) Step 11: the LLM picks the tool (Cypher or vector search)
+# ----------------------------------------------------------------------
+def review(text, similarity):
+    return {"review": text, "similarity": similarity, "product": "Almond Butter"}
+
+
+def test_keep_strong_matches_keeps_only_those_close_to_the_best():
+    rows = [review("Too pricey", 0.87), review("A bit expensive", 0.85),
+            review("Great value", 0.80)]          # 0.07 below the best -> dropped
+    kept = graph_qa.keep_strong_matches(rows)
+    assert [r["review"] for r in kept] == ["Too pricey", "A bit expensive"]
+    assert graph_qa.keep_strong_matches([]) == []
+
+
+def test_meaning_question_goes_to_vector_search(monkeypatch):
+    searched = []
+    def fake_search(driver, text, k):
+        searched.append(text)
+        return [review("Too pricey", 0.87), review("Arrived damaged", 0.70)]
+    monkeypatch.setattr(graph_qa.vector_search, "search", fake_search)
+
+    driver = FakeDriver()                         # Cypher must never be run
+    qa = make_qa(driver, ["SEARCH_REVIEWS: complaints about price",
+                          "Customers find it too pricey."], monkeypatch)
+    result = qa.answer("What do customers say about price?")
+    assert result["route"] == "vector"
+    assert searched == ["complaints about price"]  # the LLM's phrase was searched
+    assert [r["review"] for r in result["rows"]] == ["Too pricey"]
+    assert result["answer"] == "Customers find it too pricey."
+    assert driver.queries == []
+
+
+def test_fact_question_still_uses_cypher(monkeypatch):
+    driver = FakeDriver([{"n": 50}])
+    qa = make_qa(driver, ["MATCH (p:Product) RETURN count(p) AS n", "There are 50."],
+                 monkeypatch)
+    result = qa.answer("How many products are there?")
+    assert result["route"] == "cypher"
+    assert driver.routing == ["r"]                # still read-only

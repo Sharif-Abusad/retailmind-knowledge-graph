@@ -1,18 +1,34 @@
 """
-graph_qa.py - Step 6: ask the knowledge graph questions in plain English (Text2Cypher).
-
-Note: this is an LLM *workflow*, not an agent: the steps are fixed in code.
-An agent would let the LLM choose its own tools.
+graph_qa.py - Steps 6 + 11: ask the knowledge graph questions in plain English.
 
 This is the clean version of what worked in notebooks/llm_experiments.ipynb.
 
-How it works (Text2Cypher):
+STEP 11: THE LLM PICKS THE RIGHT TOOL (routing)
+    Some questions are about FACTS, others about what customers SAY:
+
+        "Which supplier is the most unreliable?"     -> facts    -> Cypher
+        "What do customers complain about on price?"  -> meaning  -> vector search
+
+    Cypher matches exact words: CONTAINS 'price' misses "A bit expensive".
+    Vector search (Step 9) matches meaning, so it finds those too.
+    The LLM decides: it replies with Cypher, OR with
+    "SEARCH_REVIEWS: <phrase>". No extra LLM call is needed for that choice.
+
+    Honest name: this is a workflow WITH ROUTING (the LLM picks 1 of 2 tools).
+    A full agent would loop: pick a tool, look at the result, pick again...
+
+ROUTE 1 - CYPHER (Text2Cypher, Step 6)
     1. Read the SCHEMA and BUSINESS RULES from the graph   (context for the LLM)
     2. LLM writes a Cypher query for the question
     3. Run it READ-ONLY on Neo4j
     4. If it fails (or uses names that don't exist) -> send the problem back,
        LLM fixes the query (max 2 fixes)
     5. LLM explains the rows in plain English (only using those rows)
+
+ROUTE 2 - VECTOR (GraphRAG, Step 9)
+    1. Search reviews by meaning, each with its product, category, supplier, customer
+    2. Keep only the strong matches (close to the best one)
+    3. LLM explains those rows in plain English
 
 Run (from the project folder):
     python -m src.graph_qa "Which suppliers are unreliable?"
@@ -28,6 +44,7 @@ import sys
 
 from neo4j.exceptions import Neo4jError
 
+from src import vector_search
 from src.config import LLM_MODEL, get_llm_client, get_neo4j_driver
 
 # Neo4j prints warnings (e.g. "property does not exist") to the console.
@@ -36,6 +53,13 @@ logging.getLogger("neo4j").setLevel(logging.ERROR)
 
 MAX_FIXES = 2          # how many times the LLM may repair a failed query
 MAX_ROWS = 20          # keep results small (readable + fewer tokens)
+
+# Route 2 (vector search): how the LLM asks for it, and which results to keep.
+SEARCH_WORD = "SEARCH_REVIEWS:"
+SEARCH_K = 15          # look at the 15 closest reviews...
+KEEP_WITHIN = 0.06     # ...and keep those almost as close as the best one.
+# Why not a fixed cutoff like 0.8? With this model even unrelated reviews
+# score about 0.78, so "close to the BEST match" separates them better.
 
 # Words that CHANGE data. GraphQA is only allowed to READ.
 WRITE_WORDS = r"\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|LOAD\s+CSV)\b"
@@ -83,6 +107,14 @@ Use ONLY the labels, relationships and properties in this schema:
 Business rules (use these definitions):
 {rules}
 
+Choosing a tool:
+- If the question is about what customers SAY or FEEL in their reviews
+  (complaints, opinions, praise, problems they describe), do NOT write Cypher.
+  Reply with exactly one line:  {SEARCH_WORD} <short phrase of the meaning to search for>
+  Example: {SEARCH_WORD} complaints that the price is too high
+- For everything else (numbers, counts, average ratings, stock, orders,
+  suppliers, shipments, software), write a Cypher query.
+
 Hints:
 - Stock lives on the relationship (:Store)-[:STOCKS {{qty, reorderLevel}}]->(:Product).
 - Questions about building software (tables, services, APIs, teams) use the
@@ -90,7 +122,7 @@ Hints:
 
 Rules: read-only queries only. Return at most {MAX_ROWS} rows.
 Give returned columns short readable names (AS ...).
-Reply with ONLY the Cypher query, nothing else."""
+Reply with ONLY the Cypher query (or the {SEARCH_WORD} line), nothing else."""
 
 
 # ----------------------------------------------------------------------
@@ -147,8 +179,15 @@ class GraphQA:
         self.driver.close()
 
     def answer(self, question):
-        """Question in English -> dict with cypher, rows, answer, attempts."""
-        cypher = clean_cypher(ask_llm(self.llm, self.system, question))
+        """Question in English -> dict with route, cypher/search, rows, answer, attempts."""
+        reply = ask_llm(self.llm, self.system, question)
+
+        # Step 11: did the LLM choose vector search instead of Cypher?
+        if reply.strip().upper().startswith(SEARCH_WORD):
+            phrase = reply.strip()[len(SEARCH_WORD):].strip() or question
+            return self.answer_by_meaning(question, phrase)
+
+        cypher = clean_cypher(reply)
         rows, problem = [], None
 
         # Try the query; if something is wrong, let the LLM fix it (max MAX_FIXES)
@@ -159,8 +198,8 @@ class GraphQA:
                 problem = ("Query returned 0 rows. Neo4j warnings: " + " | ".join(warnings)
                            if not rows and warnings else None)
             except PermissionError as e:
-                return {"question": question, "cypher": cypher, "rows": [],
-                        "answer": str(e), "attempts": attempt}
+                return {"question": question, "route": "cypher", "cypher": cypher,
+                        "rows": [], "answer": str(e), "attempts": attempt}
             except Neo4jError as e:
                 problem = f"Neo4j error: {e.message}"
 
@@ -180,17 +219,35 @@ class GraphQA:
         else:
             text = self.explain(question, cypher, rows)
 
-        return {"question": question, "cypher": cypher, "rows": rows,
+        return {"question": question, "route": "cypher", "cypher": cypher, "rows": rows,
                 "answer": text, "attempts": attempt}
 
-    def explain(self, question, cypher, rows):
-        """Turn rows into 2-4 plain sentences, using ONLY those rows."""
+    def answer_by_meaning(self, question, phrase):
+        """Route 2: find reviews by MEANING (vector search), then explain them."""
+        found = vector_search.search(self.driver, phrase, k=SEARCH_K)
+        rows = keep_strong_matches(found)[:MAX_ROWS]
+        text = (self.explain(question, f"vector search for: {phrase}", rows) if rows
+                else "No reviews match that meaning.")
+        return {"question": question, "route": "vector", "search": phrase, "cypher": None,
+                "rows": rows, "answer": text, "attempts": 1}
+
+    def explain(self, question, how, rows):
+        """Turn rows into 2-4 plain sentences, using ONLY those rows.
+        `how` = the Cypher query, or the vector search phrase, that found the rows."""
         data = json.dumps(rows, default=str)[:3000]   # cap size for the free tier
         return ask_llm(self.llm,
             "You explain knowledge graph results to business users. "
             "Use only the given rows; never invent facts.",
-            f"Question: {question}\nCypher used:\n{cypher}\nRows (JSON): {data}\n\n"
+            f"Question: {question}\nHow the rows were found:\n{how}\nRows (JSON): {data}\n\n"
             "Answer in 2-4 simple sentences.")
+
+
+def keep_strong_matches(rows):
+    """Keep reviews whose similarity is within KEEP_WITHIN of the best match."""
+    if not rows:
+        return []
+    best = max(r["similarity"] for r in rows)
+    return [r for r in rows if r["similarity"] >= best - KEEP_WITHIN]
 
 
 # ----------------------------------------------------------------------
@@ -198,7 +255,10 @@ class GraphQA:
 # ----------------------------------------------------------------------
 def show(result):
     print(f"\nQ: {result['question']}")
-    print(f"\nCypher (attempts: {result['attempts']}):\n{result['cypher']}")
+    if result["route"] == "vector":
+        print(f"\nRoute: VECTOR search for \"{result['search']}\"")
+    else:
+        print(f"\nRoute: CYPHER (attempts: {result['attempts']}):\n{result['cypher']}")
     print(f"\nRows ({len(result['rows'])}):")
     for r in result["rows"][:10]:
         print("  ", r)
