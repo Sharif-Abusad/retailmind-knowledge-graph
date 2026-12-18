@@ -37,13 +37,14 @@ def call(tool, arguments=None):
     return asyncio.run(run())
 
 
-def test_server_offers_the_five_tools():
+def test_server_offers_all_tools():
     async def run():
         async with Client(mcp_server.server) as client:
             return [t.name for t in (await client.list_tools()).tools]
-    assert sorted(asyncio.run(run())) == ["ask_graph", "get_business_rules",
+    assert sorted(asyncio.run(run())) == ["ask_graph", "create_reorder_request",
+                                          "find_stock_risks", "get_business_rules",
                                           "get_context", "list_concepts",
-                                          "search_reviews"]
+                                          "list_reorder_requests", "search_reviews"]
 
 
 def test_get_context_returns_the_row():
@@ -78,3 +79,43 @@ def test_ask_graph_uses_graph_qa():
     result = call("ask_graph", {"question": "Which suppliers are unreliable?"})
     assert result["answer"] == "GreenFarm Co"
     assert json.dumps(result)                     # the result is valid JSON for the agent
+
+
+# ----------------------------------------------------------------------
+# Step 12: the ACTION tool create_reorder_request
+# ----------------------------------------------------------------------
+def test_reorder_request_is_created_as_a_write():
+    driver = FakeDriver([{"requestId": "S02-P016", "qty": 34, "status": "pending", "isNew": True}])
+    mcp_server.connections["driver"] = driver
+    result = call("create_reorder_request",
+                  {"store_id": "S02", "sku": "P016", "qty": 34, "reason": "stock risk"})
+    assert result["message"] == "Reorder request created."
+    assert "MERGE (r:ReorderRequest" in driver.queries[0]
+    assert driver.routing == [None]          # a WRITE, not a read-only query
+
+
+def test_reorder_request_saves_the_human_decision():
+    # Step 13: who approved it, and the agent's original qty when a human edited it
+    driver = FakeDriver([{"requestId": "S02-P016", "qty": 30, "status": "pending", "isNew": True}])
+    mcp_server.connections["driver"] = driver
+    call("create_reorder_request", {"store_id": "S02", "sku": "P016", "qty": 30,
+                                    "reason": "risk", "approved_by": "Sir", "edited_from": 34})
+    assert driver.params[0]["approvedBy"] == "Sir"
+    assert driver.params[0]["editedFrom"] == 34
+
+
+def test_reorder_request_twice_creates_nothing_new():
+    driver = FakeDriver([{"requestId": "S02-P016", "qty": 34, "status": "pending", "isNew": False}])
+    mcp_server.connections["driver"] = driver
+    result = call("create_reorder_request",
+                  {"store_id": "S02", "sku": "P016", "qty": 34, "reason": "again"})
+    assert "already exists" in result["message"]
+
+
+def test_reorder_request_rejects_bad_input():
+    driver = FakeDriver([])                  # the store does not stock this product
+    mcp_server.connections["driver"] = driver
+    assert "does not stock" in call("create_reorder_request",
+        {"store_id": "S99", "sku": "P016", "qty": 5, "reason": "x"})["error"]
+    assert "more than 0" in call("create_reorder_request",
+        {"store_id": "S02", "sku": "P016", "qty": 0, "reason": "x"})["error"]

@@ -38,5 +38,10 @@ fastembed>=0.10
 # Reads the YAML mapping files (Step 10: generic CSV loader).
 pyyaml>=6.0
 
+# The agent (Step 12): LangGraph builds the agent's flowchart,
+# langchain-groq lets it use the Groq LLM with tool calling.
+langgraph>=1.3
+langchain-groq>=1.2
+
 # Testing (tests/ folder): run with  python -m pytest -v
 pytest

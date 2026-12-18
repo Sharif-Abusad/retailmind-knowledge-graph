@@ -42,10 +42,12 @@ class FakeDriver:
         self.results = list(results)
         self.queries = []
         self.routing = []      # "r" = the query was sent as a READ transaction
+        self.params = []       # the $parameters sent with each query
 
     def execute_query(self, cypher, routing_=None, **params):
         self.queries.append(cypher)
         self.routing.append(routing_)
+        self.params.append(params)
         result = self.results.pop(0)
         if isinstance(result, Exception):
             raise result

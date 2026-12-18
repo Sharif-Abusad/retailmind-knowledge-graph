@@ -82,7 +82,8 @@ APIS = [
     ("GET /orders/revenue-by-region",           "order-service",     "get_revenue_by_region",      ["orders", "order_items"]),
     ("GET /reviews/price-complaints",           "review-service",    "get_price_complaints",       ["reviews", "products"]),
     ("GET /context/{concept}",                  "knowledge-service", "get_context",                []),
-    ("POST /ask",                               "knowledge-service", "ask",                        []),
+    ("POST /agent",                             "knowledge-service", "agent",                      []),
+    ("POST /agent/decide",                      "knowledge-service", "agent_decide",               []),
 ]
 
 # Which business rule is about which concept, and which API implements it.

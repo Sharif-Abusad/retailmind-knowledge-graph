@@ -22,19 +22,30 @@ HOW THIS CONNECTS TO THE GRAPH
        So an AI agent can discover these APIs before writing new code.
     3. The "tags" (inventory-service, supplier-service, ...) group the
        endpoints on the /docs page by the SERVICE that owns them.
+
+STEP 13: ONE DOOR FOR QUESTIONS AND TASKS (bottom of this file)
+    POST /agent         -> ask a question or give a task; the agent decides what to do
+    POST /agent/decide  -> approve, edit or reject a change the agent wants to make
+                           (HUMAN IN THE LOOP: nothing is written without it)
 """
 
+import uuid
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
+from langchain_core.messages import HumanMessage
+from langchain_groq import ChatGroq
+from langgraph.types import Command
+from mcp import Client
 from pydantic import BaseModel
 
-from src.graph_qa import GraphQA
+from src.agent import MAX_STEPS, MCP_SERVER, build_agent, run_until_pause
 from src.aidlc_layer import CONTEXT_QUERY
-from src.config import get_neo4j_driver
+from src.config import LLM_MODEL, get_neo4j_driver
 
 # ----------------------------------------------------------------------
-# Setup: open ONE Neo4j connection when the server starts, close it at the end
+# Setup: open the connections ONCE when the server starts, close them at the end
 # ----------------------------------------------------------------------
 db = {}
 
@@ -42,10 +53,13 @@ db = {}
 @asynccontextmanager
 async def lifespan(app):
     db["driver"] = get_neo4j_driver()   # runs at startup
-    db["qa"] = GraphQA()                # Text2Cypher workflow (reads schema + rules once)
-    yield                               # the server runs here
-    db["qa"].close()                    # runs at shutdown
-    db["driver"].close()
+    # Step 13: start our MCP server and build the agent once, for every request
+    async with Client(MCP_SERVER) as mcp:
+        tools = (await mcp.list_tools()).tools
+        db["agent"] = build_agent(ChatGroq(model=LLM_MODEL, temperature=0), mcp, tools)
+        db["threads"] = {}              # thread_id -> the message that started it
+        yield                           # the server runs here
+    db["driver"].close()                # runs at shutdown
 
 
 app = FastAPI(
@@ -177,18 +191,75 @@ def get_context(concept: str):
     return rows[0]
 
 
-# The shape of the request body for /ask. Pydantic checks it for us:
-# if "question" is missing, FastAPI answers 422 (invalid request) automatically.
-class Question(BaseModel):
-    question: str
+# ======================================================================
+# knowledge-service (Step 13): ONE DOOR for everything you want from the knowledge graph
+#
+#   POST /agent          {"message": "..."}  <- a question OR a task
+#       The agent (src/agent.py) decides what to do and uses the MCP tools.
+#         - A question ("Which suppliers are unreliable?") -> it reads the
+#           graph and answers.                   status = "done"
+#         - A task that CHANGES data ("Reorder the low-stock products")
+#           -> it PAUSES before the change.      status = "waiting_for_human"
+#
+#   POST /agent/decide   {"thread_id": "...", "decision": "approve"}
+#       Only needed when the agent is waiting. A web request cannot sit and
+#       wait for a human to type, so the human's answer comes in this
+#       second call (the thread_id is the ticket number of the paused task).
+#       approve / edit (+ qty) / reject (+ reason). The agent then continues
+#       from where it paused (LangGraph's checkpointer remembered everything).
+# ======================================================================
+
+class AgentMessage(BaseModel):
+    message: str                # a question or a task, in plain English
 
 
-# POST (not GET) because the client SENDS data: a question in the request body.
-@app.post("/ask", tags=["knowledge-service"])
-def ask(body: Question):
-    """Ask the knowledge graph anything in plain English (src/graph_qa.py).
-    The LLM picks the tool (Step 11): Cypher for facts, vector search for what
-    customers say in reviews. Returns the route, the Cypher or search phrase,
-    the rows and a plain-English answer.
-    Example: {"question": "Which suppliers are unreliable?"}"""
-    return db["qa"].answer(body.question)
+class HumanDecision(BaseModel):
+    thread_id: str
+    decision: Literal["approve", "edit", "reject"]   # anything else -> 422
+    qty: int | None = None      # only for "edit": the new quantity
+    reason: str = ""            # for "reject": why (the agent is told)
+    reviewer: str = "human"     # saved on the ReorderRequest as approvedBy
+
+
+def agent_config(thread_id):
+    """Which conversation to use: the checkpointer keeps one per thread_id."""
+    return {"configurable": {"thread_id": thread_id}, "recursion_limit": MAX_STEPS}
+
+
+@app.post("/agent", tags=["knowledge-service"])
+async def agent(body: AgentMessage):
+    """Ask a question or give a task, in plain English. The agent reads the
+    knowledge graph through MCP and answers. If the task CHANGES data, it
+    pauses first (status "waiting_for_human"): answer with POST /agent/decide.
+    Examples: {"message": "Which suppliers are unreliable?"}
+              {"message": "Check for stock-out risks and reorder what is needed"}"""
+    thread_id = uuid.uuid4().hex[:8]
+    db["threads"][thread_id] = body.message
+    result = await run_until_pause(db["agent"], {"messages": [HumanMessage(body.message)]},
+                                   agent_config(thread_id))
+    return {"thread_id": thread_id, "message": body.message, **result}
+
+
+@app.post("/agent/decide", tags=["knowledge-service"])
+async def agent_decide(body: HumanDecision):
+    """The human's decision on the change a paused agent wants to make:
+    {"thread_id": "...", "decision": "approve"}
+    {"thread_id": "...", "decision": "edit", "qty": 30}
+    {"thread_id": "...", "decision": "reject", "reason": "spinach is seasonal"}
+    The agent then continues, and may pause again for its next change."""
+    if body.thread_id not in db["threads"]:
+        raise HTTPException(status_code=404, detail=f"Thread {body.thread_id} not found")
+    config = agent_config(body.thread_id)
+    state = await db["agent"].aget_state(config)
+    if not state.interrupts:
+        # 409 = "Conflict": the agent is not waiting for a decision
+        raise HTTPException(status_code=409, detail="This agent is not waiting for a decision")
+    if body.decision == "edit":
+        if not body.qty or body.qty <= 0:
+            raise HTTPException(status_code=400, detail="'edit' needs a qty above 0")
+        if len(state.interrupts[0].value) != 1:
+            raise HTTPException(status_code=400, detail="'edit' works on one action at a time")
+
+    decision = body.model_dump(exclude={"thread_id"})
+    result = await run_until_pause(db["agent"], Command(resume=decision), config)
+    return {"thread_id": body.thread_id, "message": db["threads"][body.thread_id], **result}

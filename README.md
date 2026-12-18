@@ -26,33 +26,45 @@ returns the right table, service, owning team, existing APIs and business rule.
 ## Architecture
 
 ```
-          Apps / AIDLC agents                    People (plain English)
-                  |                                       |
-                  v                                       v
-   +------------------------------+   /ask   +------------------------------+
-   |  api.py  (FastAPI)           | -------> |  graph_qa.py  (Groq LLM)     |
-   |  6 fixed GET endpoints       |          |  question -> Cypher -> rows  |
-   |  + POST /ask                 |          |  -> plain-English answer     |
-   +------------------------------+          +------------------------------+
-                  |  Cypher                                 |  Cypher (read-only)
-                  v                                         v
+        Apps / AIDLC agents               People and AI agents (plain English)
+                |                                       |
+                v                                       v
+   +---------------------------+     +-------------------------------------------+
+   |  api.py (FastAPI)         |     |  POST /agent  {"message": "..."}          |
+   |  6 fixed GET endpoints    |     |  one door for QUESTIONS and TASKS         |
+   +---------------------------+     |                                           |
+                |                    |  agent.py (LangGraph + Groq LLM)          |
+                |                    |  think -> pick a tool -> look -> think    |
+                |                    |  wants to CHANGE data? -> pause, wait for |
+                |                    |  POST /agent/decide (approve/edit/reject) |
+                |                    +-------------------------------------------+
+                |                                       |  MCP
+                |                    +-------------------------------------------+
+                |                    |  mcp_server.py: 8 tools                   |
+                |                    |  ask_graph -> graph_qa.py (Text2Cypher)   |
+                |                    |  search_reviews -> vector_search.py       |
+                |                    |  find_stock_risks, create_reorder_request |
+                |                    +-------------------------------------------+
+                |  Cypher                               |  Cypher
+                v                                       v
    +---------------------------------------------------------------------+
    |                    Neo4j Aura knowledge graph                       |
    |   Business layer (625 nodes)      |   Technical / AIDLC layer (31)  |
    |   Store, Product, Supplier,       |   BusinessConcept, Table,       |
-   |   Order, Customer, Review, ...     |   Service, API, Team            |
+   |   Order, Customer, Review, ...    |   Service, API, Team            |
    +---------------------------------------------------------------------+
                   ^                                         ^
-                  | load_graph.py                           | aidlc_layer.py
+                  | load_graph.py / generic_loader.py       | aidlc_layer.py
    data/*.csv (16 files, 2,387 rows)  <-- generate_data.py
 ```
 
-**Two ways to ask the graph:**
+**Two ways to use the graph:**
 
-| | Fixed APIs (`GET ...`) | `graph_qa` (`POST /ask`) |
+| | Fixed APIs (`GET ...`) | The agent (`POST /agent`) |
 |---|---|---|
-| Questions | Known, repeated ones | Any new question |
-| Answers | Exact, fast, the same every time | Depend on the LLM, so the Cypher is always shown |
+| For | Known, repeated questions | Any question, or a task |
+| Answers | Exact, fast, the same every time | The LLM decides which tools to use; every step is shown |
+| Can change data? | No | Yes, only after a human approves (`POST /agent/decide`) |
 | LLM used? | No | Yes (Groq) |
 
 ---
@@ -82,11 +94,12 @@ knowledge-graph/
 │   ├── load_graph.py     Step 3: CSVs into Neo4j
 │   ├── demo_queries.py   Step 4: 4 multi-hop business questions
 │   ├── aidlc_layer.py    Step 5: adds the software layer (tables, services, APIs, teams)
-│   ├── api.py            Step 5: FastAPI endpoints (+ /ask)
+│   ├── api.py            Step 5: FastAPI endpoints (+ POST /agent, Step 13)
 │   ├── graph_qa.py       Step 6: Text2Cypher Q&A workflow
 │   ├── mcp_server.py     Step 8: MCP server, so AI agents can use the graph
 │   ├── vector_search.py  Step 9: search reviews by meaning, then follow the graph
-│   └── generic_loader.py Step 10: load ANY CSVs from a mapping file
+│   ├── generic_loader.py Step 10: load ANY CSVs from a mapping file
+│   └── agent.py          Steps 12-13: LangGraph agent: MCP tools, actions, human in the loop
 ├── .mcp.json             connects the MCP server to Claude Code
 └── tests/                offline tests (fake Neo4j + fake LLM, no keys needed)
 ```
@@ -149,23 +162,24 @@ Then open **http://127.0.0.1:8000/docs** to try every endpoint in the browser.
 | `GET /orders/revenue-by-region` | Revenue per region, October vs November |
 | `GET /reviews/price-complaints` | Products whose low-star reviews complain about price |
 | `GET /context/{concept}` | **AIDLC context**: tables, services, teams, APIs and rules for a concept, e.g. `Inventory` |
-| `POST /ask` | Any question in plain English, body `{"question": "..."}` |
+| `POST /agent` | **Any question or task** in plain English, body `{"message": "..."}` (see below) |
+| `POST /agent/decide` | Approve, edit or reject a change the agent wants to make |
 
 Example:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
-     -d "{\"question\": \"Which team maintains the service that owns the orders table?\"}"
+curl -X POST http://127.0.0.1:8000/agent -H "Content-Type: application/json" \
+     -d "{\"message\": \"Which team maintains the service that owns the orders table?\"}"
 ```
 
-Keep the question on one line: a line break inside the JSON string gives a 422 error.
+Keep the message on one line: a line break inside the JSON string gives a 422 error.
 
 ---
 
 ## Use with AI agents (MCP)
 
 **MCP (Model Context Protocol)** is a standard plug between AI agents and tools.
-`src/mcp_server.py` offers the knowledge graph as 5 tools. The agent reads each
+`src/mcp_server.py` offers the knowledge graph as 8 tools. The agent reads each
 tool's description and **decides by itself** which one to call:
 
 | Tool | What the agent gets | Uses the LLM? |
@@ -175,6 +189,9 @@ tool's description and **decides by itself** which one to call:
 | `get_business_rules()` | The exact definitions, like "unreliable = under 80% on time" | No |
 | `search_reviews(text)` | Reviews found by meaning, with their product, supplier and customer | No |
 | `ask_graph(question)` | Any question in plain English (uses graph_qa: Cypher or vector search) | Yes |
+| `find_stock_risks()` | Products about to run out (rule BR-STOCK-RISK), with a suggested quantity | No |
+| `create_reorder_request(store_id, sku, qty, reason)` | **ACTION**: creates a pending `ReorderRequest` node in the graph | No |
+| `list_reorder_requests()` | The reorder requests created so far | No |
 
 **Use it in Claude Code:** open Claude Code in this project folder. The file `.mcp.json`
 tells it how to start the server, and it asks you once to approve `retailmind`.
@@ -186,6 +203,81 @@ The agent calls `get_context("Inventory")` and learns the table (`stock_levels`)
 the service (`inventory-service`), the team (`Supply Chain Tech`), the API that
 already exists (`GET /inventory/at-risk`) and the stock-out rule. This is the
 AIDLC idea: the graph gives the coding agent the company's context.
+
+---
+
+## The agent: one door for questions and tasks (LangGraph, Steps 12-13)
+
+`src/agent.py` is a real **agent**: the LLM decides which MCP tool to call next, looks at
+the result, and decides again until it is done. It **answers questions** (with `ask_graph`,
+`search_reviews`, ...) and **does tasks** that change data, but every change needs a human.
+
+```
+START --> [agent] --no tool needed-----------------------------> END (final answer)
+            ^   |
+            |   +--read tool------------------------> [tools] --+
+            |   |                                               |
+            |   +--ACTION tool--> [approve] --approve/edit--> [tools]
+            |                        |                          |
+            +-------- reject --------+--------------------------+
+```
+
+- **[agent]**: the Groq LLM picks the next tool, or gives the final answer.
+- **[approve]**: LangGraph `interrupt()` pauses the graph before any tool that changes data.
+- **[tools]**: the tools run through **MCP**. The agent starts `mcp_server.py` and uses its tools like any MCP client.
+
+### Human in the loop
+
+| Decision | What happens |
+|---|---|
+| **approve** | The change runs as planned |
+| **edit** | The human changes the quantity first (e.g. 46 -> 30), then it runs |
+| **reject** + reason | Nothing is written. The agent is told why, does not retry, and mentions it in its summary |
+
+Each ReorderRequest stores the decision: `approvedBy` (who) and `editedFrom` (the agent's
+quantity, if a human changed it). That is an audit trail of who allowed what.
+
+### From the API
+
+```
+POST /agent          {"message": "Which suppliers are unreliable?"}
+  -> status "done", answer: "GreenFarm Co ..."                       (one call)
+
+POST /agent          {"message": "Check for stock-out risks and reorder what is needed"}
+  -> status "waiting_for_human", thread_id "fc9bf413", pending_actions: Oat Milk qty 46
+POST /agent/decide   {"thread_id": "fc9bf413", "decision": "edit", "qty": 30}
+  -> runs with 30, waits again for Organic Spinach qty 34
+POST /agent/decide   {"thread_id": "fc9bf413", "decision": "reject", "reason": "spinach is seasonal"}
+  -> status "done", answer: "Created 1 request (30 units); spinach skipped: seasonal"
+```
+
+Why a second endpoint? A web request cannot wait for a human to type. So the agent pauses,
+returns a `thread_id` (a ticket number), and continues when the decision arrives. LangGraph's
+checkpointer remembers where it stopped. Errors: 404 unknown thread, 409 not waiting,
+400 "edit" without a qty, 422 an unknown decision.
+Paused threads live in memory, so they are lost when the server restarts. Production would
+use a database checkpointer.
+
+### From the terminal
+
+```bash
+python -m src.agent "Check for stock-out risks and reorder what is needed"
+```
+```
+[AGENT decides] call find_stock_risks({})
+[TOOL RESULT from find_stock_risks] Oat Milk @ Eastwood: stock 4 < 25, ... suggestedQty 46
+[AGENT decides] call create_reorder_request({"store_id": "S04", "sku": "P017", "qty": 46, ...})
+[HUMAN DECISION NEEDED] Your decision (y = approve / n = reject / e = edit qty): e
+New quantity: 30
+[HUMAN approved] create_reorder_request({... "qty": 30, "edited_from": 46, ...})
+[TOOL RESULT from create_reorder_request] Reorder request created.
+...
+[FINAL ANSWER] ...
+```
+
+Requests use `MERGE`, so asking twice for the same store and product never creates a duplicate.
+The agent talks to MCP with the `mcp` client directly: `langchain-mcp-adapters` requires
+`mcp` 1.x, and this server uses 2.x.
 
 ---
 
@@ -262,7 +354,7 @@ so a mapping cannot inject Cypher.
 
 ## How graph_qa works
 
-`graph_qa.py` (behind `/ask` and the MCP tool `ask_graph`) first lets the LLM **pick the tool** (Step 11):
+`graph_qa.py` (behind the MCP tool `ask_graph`, which the agent uses for data questions) first lets the LLM **pick the tool** (Step 11):
 
 ```
 question ──LLM──┬── facts, numbers, counts      → Cypher         (route: "cypher")
@@ -301,20 +393,24 @@ Retries fixed syntax errors.
 .venv/Scripts/python.exe -m pytest -v
 ```
 
-33 tests run **offline** in a few seconds. Fake Neo4j and fake LLM objects replace the
+47 tests run **offline** in a few seconds. Fake Neo4j and fake LLM objects replace the
 real services, so the tests need no keys and cost nothing. They check:
 
 - **Safety**: `DELETE`, `CREATE`, `SET` and `MERGE` are blocked before they reach Neo4j, in any letter case.
   Property names like `createdAt` are still allowed.
+- **The agent**: read tools run straight away, an action pauses for a human, runs on "approve",
+  runs with the new quantity on "edit", and never runs on "reject" (the agent is told why).
+  The reorder tool is a write, saves the human's decision, refuses bad input and never duplicates.
 - **Routing**: a meaning question goes to vector search (and never runs Cypher), a fact question to Cypher,
   and only the strong matches are kept.
 - **The retry loop**: a syntax error and a made-up label both get fixed on the 2nd attempt.
   After the maximum number of retries it gives up politely.
 - **The API**: an unknown SKU returns 404, and `/inventory/at-risk` is not mistaken for a SKU.
-  A missing question, or a line break inside the JSON, returns 422.
+  `POST /agent` answers a question in one call, and pauses a task that changes data;
+  `/agent/decide` returns 404, 409, 400 or 422 for a wrong request.
 - **Vector search**: one vector per review is stored, a 384-dimension cosine index is created,
   and the search uses the index and then follows the graph, read-only.
-- **The MCP server**: it offers exactly 5 tools, queries run read-only, and an unknown concept
+- **The MCP server**: it offers exactly 8 tools, queries run read-only, and an unknown concept
   returns the list of valid ones.
 - **The generic loader**: the Cypher is generated in the right order with real types, an empty
   foreign key gives no arrow, a bad mapping lists every problem, and missing nodes are reported.
@@ -330,5 +426,5 @@ real services, so the tests need no keys and cost nothing. They check:
 ## Next steps
 
 - `suggest_mapping.py`: an LLM reads new CSV headers and drafts the YAML mapping for a human to review.
-- A full agent loop: let the LLM call several tools in a row (for example, vector search, then Cypher on what it found).
+- More actions for the agent (for example, notify the supplier team), and a small web page for approvals on top of `/agent/decide`.
 - Replace generated CSVs with real source systems.
